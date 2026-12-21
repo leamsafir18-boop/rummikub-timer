@@ -175,7 +175,7 @@ body.mine .yours { visibility: visible; }
 .bar i { display: block; height: 100%; width: 100%; background: var(--ink); transform-origin: left center; transform: scaleX(1); }
 body.alert .bar i { background: var(--alert); }
 .strip { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; padding-top: 6px; }
-.mini { min-width: 44px; height: 54px; padding: 0 6px; font-size: 11px; box-shadow: 0 3px 0 var(--tile-edge); opacity: .5; transition: transform .2s ease, opacity .2s ease; gap: 3px; }
+.mini { min-width: 44px; min-height: 54px; padding: 5px 6px; font-size: 11px; box-shadow: 0 3px 0 var(--tile-edge); opacity: .5; transition: transform .2s ease, opacity .2s ease; gap: 3px; }
 .mini b { font-size: 20px; }
 .mini.cur { opacity: 1; transform: translateY(-6px); box-shadow: 0 3px 0 var(--tile-edge), 0 0 0 3px var(--ink); }
 
@@ -211,6 +211,23 @@ footer.ok .sdot { background: var(--ok); }
 .penalty { margin: 0; text-align: center; font-size: 15px; font-weight: 700; color: var(--alert); max-width: 32ch; min-height: 20px; }
 .pts { width: 90px; flex: none !important; text-align: center; }
 .winner-pick[aria-pressed="true"] { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 18%, transparent); }
+
+/* Wins and motion */
+.win { display: inline-flex; align-items: center; gap: 3px; background: #ffc93c; color: #3a2a00; border-radius: 999px; padding: 2px 8px 2px 6px; font-size: 12px; font-weight: 800; animation: pop .5s ease both; flex: none; }
+.win svg { width: 13px; height: 13px; display: block; }
+.win.fresh { animation: pop .5s ease both, glow 2.2s ease-in-out .5s infinite; }
+@keyframes pop { 0% { transform: scale(0); } 70% { transform: scale(1.25); } 100% { transform: scale(1); } }
+@keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,201,60,0); } 50% { box-shadow: 0 0 14px 4px rgba(255,201,60,.65); } }
+.mini .win { padding: 1px 5px 1px 4px; font-size: 10px; margin-top: 1px; }
+.mini .win svg { width: 10px; height: 10px; }
+.mini.cur { animation: bob 1.8s ease-in-out infinite; }
+@keyframes bob { 0%, 100% { transform: translateY(-6px); } 50% { transform: translateY(-11px); } }
+#whoName.swap { display: inline-block; animation: swap .4s ease; }
+@keyframes swap { from { opacity: 0; transform: translateY(10px) scale(.9); } to { opacity: 1; transform: none; } }
+body.mine .yours { animation: yours 1.2s ease-in-out infinite; }
+@keyframes yours { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+.tag.go { animation: pop .5s ease both; }
+@media (prefers-reduced-motion: reduce) { .win, .win.fresh, .mini.cur, #whoName.swap, body.mine .yours, .tag.go { animation: none !important; } }
 </style>
 </head>
 <body>
@@ -290,7 +307,7 @@ footer.ok .sdot { background: var(--ok); }
     </div>
     <button class="linkish" id="change1">Change who I am</button>
     <button class="big" id="start">Start game</button>
-    <button class="linkish" id="resetScores" hidden>Reset scores</button>
+    <button class="linkish" id="resetScores" hidden>Reset scores and wins</button>
     <p class="small" id="lobbyNote"></p>
   </section>
 
@@ -2853,6 +2870,7 @@ var qrcode = function() {
     else if (view !== want) show(want);
     if (s.phase === 'game' && s.turnNo !== lastTurn) {
       lastTurn = s.turnNo; lastOver = false; lastSec = secLeft().sec;
+      var wn = $('whoName'); wn.classList.remove('swap'); void wn.offsetWidth; wn.classList.add('swap');
       if (mySeat() === s.cur) { myTurnSound(); buzz([120, 60, 120]); }
       else clickSound();
     }
@@ -2888,6 +2906,19 @@ var qrcode = function() {
   setInterval(loop, 100);
 
   /* Actions */
+  var CROWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5L3 7z"/></svg>';
+  function wins(s, i) { return (s.wins && s.wins[i]) || 0; }
+  function ensureWins(s) { if (!Array.isArray(s.wins) || s.wins.length !== s.players.length) s.wins = s.players.map(function () { return 0; }); }
+  function winBadge(i) {
+    var w = wins(G, i);
+    if (!w) return null;
+    var b = document.createElement('span');
+    b.className = 'win' + (G.lastPid && G.lastPid === G.pids[i] ? ' fresh' : '');
+    b.innerHTML = CROWN;
+    var n = document.createElement('span'); n.textContent = w; b.appendChild(n);
+    b.setAttribute('aria-label', w + (w === 1 ? ' win' : ' wins'));
+    return b;
+  }
   function starterIdx(s) { var i = s.starterPid ? s.pids.indexOf(s.starterPid) : 0; return i < 0 ? 0 : i; }
   function freshTurn(s) { s.running = true; s.remaining = s.turnLen * 1000; s.deadline = Date.now() + s.remaining; }
   function endTurn() {
@@ -2959,6 +2990,7 @@ var qrcode = function() {
       for (var j = 0; j < s.players.length; j++) s.scores[j] += (j === w ? total : -pts[j]);
       s.rounds = (s.rounds || 0) + 1;
       s.last = s.players[w];
+      ensureWins(s); s.wins[w]++; s.lastPid = s.pids[w];
       s.starterPid = s.pids[w];
       s.phase = 'lobby'; s.running = false; s.remaining = s.turnLen * 1000; s.cur = 0; s.round = 1;
     });
@@ -2971,11 +3003,11 @@ var qrcode = function() {
   }
   function removePlayer(i) {
     if (G.players.length <= 2) { toast('A game needs at least 2 players'); return; }
-    commit(function (s) { s.players.splice(i, 1); s.pids.splice(i, 1); s.scores.splice(i, 1); });
+    commit(function (s) { ensureWins(s); s.players.splice(i, 1); s.pids.splice(i, 1); s.scores.splice(i, 1); s.wins.splice(i, 1); });
   }
   function addPlayer() {
     if (G.players.length >= MAXP) return;
-    commit(function (s) { s.players.push('Player ' + (s.players.length + 1)); s.pids.push(rid(6)); s.scores.push(0); });
+    commit(function (s) { ensureWins(s); s.players.push('Player ' + (s.players.length + 1)); s.pids.push(rid(6)); s.scores.push(0); s.wins.push(0); });
   }
   function shuffleOrder() {
     commit(function (s) {
@@ -2984,11 +3016,12 @@ var qrcode = function() {
       s.players = idx.map(function (k) { return G.players[k]; });
       s.pids = idx.map(function (k) { return G.pids[k]; });
       s.scores = idx.map(function (k) { return G.scores[k]; });
+      s.wins = idx.map(function (k) { return wins(G, k); });
     });
     toast('New playing order');
   }
   function setLen(l) { commit(function (s) { s.turnLen = l; s.remaining = l * 1000; }); }
-  function resetScores() { commit(function (s) { s.scores = s.scores.map(function () { return 0; }); s.rounds = 0; s.last = ''; }); }
+  function resetScores() { commit(function (s) { s.scores = s.scores.map(function () { return 0; }); s.wins = s.players.map(function () { return 0; }); s.rounds = 0; s.last = ''; s.lastPid = ''; s.starterPid = ''; }); }
 
   function makeCode() {
     var c = '';
@@ -3009,7 +3042,7 @@ var qrcode = function() {
     connect(code);
     history.replaceState(null, '', '#' + code.toLowerCase());
     saveLast();
-    apply({ v: 2, rev: 1, by: myId, t: Date.now(), admin: myId, hostPid: pids[0], players: names, pids: pids, scores: names.map(function () { return 0; }), rounds: 0, last: '', turnLen: draftLen, phase: 'lobby', cur: 0, round: 1, turnNo: 0, running: false, remaining: draftLen * 1000, deadline: 0 });
+    apply({ v: 2, rev: 1, by: myId, t: Date.now(), admin: myId, hostPid: pids[0], players: names, pids: pids, scores: names.map(function () { return 0; }), wins: names.map(function () { return 0; }), rounds: 0, last: '', turnLen: draftLen, phase: 'lobby', cur: 0, round: 1, turnNo: 0, running: false, remaining: draftLen * 1000, deadline: 0 });
     publish();
   }
   function joinGame(code) {
@@ -3106,9 +3139,10 @@ var qrcode = function() {
       var t = document.createElement('span'); t.textContent = name(i); t.style.flex = '1';
       el.appendChild(t);
     }
+    var wb = winBadge(i); if (wb) el.appendChild(wb);
     if (G.pids[i] === myPid) { var m = document.createElement('span'); m.className = 'me'; m.textContent = 'You'; el.appendChild(m); }
     if (G.hostPid && G.hostPid === G.pids[i]) { var a = document.createElement('span'); a.className = 'tag'; a.textContent = 'Admin'; el.appendChild(a); }
-    if (opts.starts && i === starterIdx(G)) { var st = document.createElement('span'); st.className = 'tag'; st.style.background = 'var(--ok)'; st.textContent = 'Starts'; el.appendChild(st); }
+    if (opts.starts && i === starterIdx(G)) { var st = document.createElement('span'); st.className = 'tag go'; st.style.background = 'var(--ok)'; st.textContent = 'Starts'; el.appendChild(st); }
     if (opts.score && G.rounds > 0) el.appendChild(scoreSpan(i));
     if (opts.edit && G.players.length > 2) {
       var x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + name(i));
@@ -3255,7 +3289,7 @@ var qrcode = function() {
     $('pause').textContent = paused ? 'Resume' : 'Pause';
     $('pause').disabled = over;
     var s = $('strip');
-    var key = G.players.join('|') + '#' + G.cur + '#' + me;
+    var key = G.players.join('|') + '#' + G.cur + '#' + me + '#' + (G.wins || []).join('|');
     if (s.dataset.k !== key) {
       s.dataset.k = key; s.innerHTML = '';
       G.players.forEach(function (p, i) {
@@ -3265,13 +3299,14 @@ var qrcode = function() {
         var b = document.createElement('b'); b.textContent = i + 1;
         var n = document.createElement('span'); n.textContent = (i === me ? 'You' : p).slice(0, 8);
         d.appendChild(b); d.appendChild(n);
+        var wbs = winBadge(i); if (wbs) d.appendChild(wbs);
         s.appendChild(d);
       });
     }
   }
   var lobbyKey = '';
   function renderLobbyLive() {
-    var k = [room, G.players.join('|'), G.pids.join('|'), G.scores.join('|'), myPid, G.hostPid, G.admin, G.turnLen, G.rounds, G.last, G.starterPid].join('#');
+    var k = [room, G.players.join('|'), G.pids.join('|'), G.scores.join('|'), myPid, G.hostPid, G.admin, G.turnLen, G.rounds, G.last, G.starterPid, (G.wins || []).join('|')].join('#');
     if (k === lobbyKey) return;
     var a = document.activeElement;
     if (a && a.tagName === 'INPUT' && $('lobby').contains(a)) return; /* don't wipe a name being typed */
