@@ -235,7 +235,7 @@ footer.ok .sdot { background: var(--ok); }
   <!-- Pick seat -->
   <section id="seat" class="top">
     <h2>Which one is you?</h2>
-    <p class="small">Your phone lights up and buzzes when it is your turn.</p>
+    <p class="small">Only you can end your own turn. Your phone lights up and buzzes when it is your turn.</p>
     <div class="people" id="seatList"></div>
     <button class="ghost" id="watch">Just watching</button>
   </section>
@@ -255,7 +255,7 @@ footer.ok .sdot { background: var(--ok); }
     <button class="ghost" id="share">Share link</button>
     <div class="people" id="lobbyList"></div>
     <button class="big" id="start">Start game</button>
-    <p class="small">Anyone in the game can start, pause and end a turn.</p>
+    <p class="small">Only the player whose turn it is can end it. If their time runs out, anyone can skip to the next player.</p>
   </section>
 
   <!-- Game -->
@@ -2822,10 +2822,13 @@ var qrcode = function() {
       else { s.deadline = Date.now() + s.remaining; s.running = true; }
     });
   }
+  function canEnd() { return G && (seat === G.cur || isOver()); }
   function act() {
     if (!G || G.phase !== 'game') return;
     ctx(); keepAwake();
-    if (!G.running) togglePause(); else endTurn();
+    if (!G.running) { togglePause(); return; }
+    if (canEnd()) endTurn();
+    else { toast('Only ' + name(G.cur) + ' can end this turn'); buzz(60); }
   }
   function startGame() {
     ctx();
@@ -2998,7 +3001,7 @@ var qrcode = function() {
     $('clock').style.color = color(G.cur);
     $('clock').classList.toggle('hot', G.running && !over && t.sec <= 10 && t.sec > 0);
     $('clock').classList.toggle('over', over);
-    $('clock').setAttribute('aria-label', name(G.cur) + ', ' + t.sec + ' seconds left. ' + (paused ? 'Resume' : 'End turn'));
+    $('clock').setAttribute('aria-label', name(G.cur) + ', ' + t.sec + ' seconds left' + (paused ? '. Resume' : (mine || over ? '. End turn' : '')));
     $('fill').style.transform = 'scaleX(' + (t.rem / (G.turnLen * 1000)) + ')';
     document.body.classList.toggle('alert', t.sec <= 10 && G.running);
     var st = $('state');
@@ -3007,7 +3010,11 @@ var qrcode = function() {
     else if (paused) { st.textContent = 'Paused'; }
     else if (t.sec <= 10) { st.textContent = 'Hurry up'; st.classList.add('hot-text'); }
     else { st.textContent = 'Round ' + G.round; }
-    $('next').textContent = paused ? 'Resume' : (over ? 'Next player' : 'End turn');
+    var nb = $('next');
+    if (paused) nb.textContent = 'Resume';
+    else if (mine) nb.textContent = over ? 'Next player' : 'End turn';
+    else nb.textContent = over ? 'Skip to next player' : name(G.cur) + "'s turn";
+    nb.disabled = !paused && !mine && !over;
     $('pause').textContent = paused ? 'Resume' : 'Pause';
     $('pause').disabled = over;
     var s = $('strip');
