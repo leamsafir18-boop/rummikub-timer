@@ -228,6 +228,10 @@ body.mine .yours { animation: yours 1.2s ease-in-out infinite; }
 @keyframes yours { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
 .tag.go { animation: pop .5s ease both; }
 @media (prefers-reduced-motion: reduce) { .win, .win.fresh, .mini.cur, #whoName.swap, body.mine .yours, .tag.go { animation: none !important; } }
+.youbar { width: min(100%, 360px); display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; border-radius: 14px; background: color-mix(in srgb, var(--ok) 16%, transparent); border: 1.5px solid color-mix(in srgb, var(--ok) 45%, transparent); font-size: 16px; }
+.youbar b { font-family: var(--font-display); }
+.person { flex-wrap: wrap; }
+.isme { min-height: 36px; padding: 6px 12px; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -290,6 +294,7 @@ body.mine .yours { animation: yours 1.2s ease-in-out infinite; }
 
   <!-- Lobby -->
   <section id="lobby" class="top">
+    <div class="youbar"><span>You are <b id="youName">watching</b></span><button class="chip" id="switchBtn">Switch player</button></div>
     <p class="small">Friends join with this code</p>
     <div class="tile code" id="codeShow">ABCDE</div>
     <div class="qr" id="qr" aria-label="QR code to join"></div>
@@ -305,7 +310,6 @@ body.mine .yours { animation: yours 1.2s ease-in-out infinite; }
       <label>Seconds per turn</label>
       <div class="seg" id="lobbyLen"></div>
     </div>
-    <button class="linkish" id="change1">Change who I am</button>
     <button class="big" id="start">Start game</button>
     <button class="linkish" id="resetScores" hidden>Reset scores and wins</button>
     <p class="small" id="lobbyNote"></p>
@@ -3144,6 +3148,13 @@ var qrcode = function() {
     if (G.hostPid && G.hostPid === G.pids[i]) { var a = document.createElement('span'); a.className = 'tag'; a.textContent = 'Admin'; el.appendChild(a); }
     if (opts.starts && i === starterIdx(G)) { var st = document.createElement('span'); st.className = 'tag go'; st.style.background = 'var(--ok)'; st.textContent = 'Starts'; el.appendChild(st); }
     if (opts.score && G.rounds > 0) el.appendChild(scoreSpan(i));
+    if (opts.claim && G.pids[i] !== myPid) {
+      var cl = document.createElement('button'); cl.className = 'chip isme'; cl.textContent = 'This is me';
+      var cpid = G.pids[i];
+      cl.setAttribute('aria-label', 'I am ' + name(i));
+      cl.addEventListener('click', function () { pickSeat(cpid); });
+      el.appendChild(cl);
+    }
     if (opts.edit && G.players.length > 2) {
       var x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + name(i));
       x.addEventListener('click', function () { removePlayer(i); });
@@ -3197,8 +3208,10 @@ var qrcode = function() {
     if (!G) return;
     var admin = isAdmin();
     $('codeShow').textContent = room;
+    var ms = mySeat();
+    $('youName').textContent = ms >= 0 ? G.players[ms] : 'watching';
     var box = $('lobbyList'); box.innerHTML = '';
-    G.players.forEach(function (p, i) { box.appendChild(personRow(i, 'div', { edit: admin, score: true, starts: true })); });
+    G.players.forEach(function (p, i) { box.appendChild(personRow(i, 'div', { edit: admin, score: true, starts: true, claim: true })); });
     $('orderNote').textContent = 'Playing order, top to bottom. ' + name(starterIdx(G)) + ' starts' + (G.rounds ? ' because they won the last game.' : '.') + ' The winner of each game starts the next one.';
     $('adminTools').hidden = !admin;
     $('addPlayer').hidden = G.players.length >= MAXP;
@@ -3327,7 +3340,7 @@ var qrcode = function() {
   $('addPlayer').addEventListener('click', addPlayer);
   $('shuffle').addEventListener('click', shuffleOrder);
   $('resetScores').addEventListener('click', resetScores);
-  $('change1').addEventListener('click', function () { show('seat'); });
+  $('switchBtn').addEventListener('click', function () { show('seat'); });
   $('clock').addEventListener('click', act);
   $('next').addEventListener('click', act);
   $('pause').addEventListener('click', function () { ctx(); togglePause(); });
