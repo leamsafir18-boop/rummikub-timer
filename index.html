@@ -2718,7 +2718,8 @@ var qrcode = function() {
       ws.onclose = function () { link.connected = false; netRender(); if (!closed) setTimeout(open, 2500); };
     }
     link.publish = function (msg) {
-      try { fetch('https://ntfy.sh/' + topic, { method: 'POST', body: msg }).catch(function () {}); } catch (e) {}
+      var url = 'https://ntfy.sh/' + topic + '/publish?message=' + encodeURIComponent(msg);
+      try { fetch(url, { mode: 'no-cors', cache: 'no-store' }).catch(function () {}); } catch (e) {}
     };
     link.end = function () { closed = true; link.connected = false; try { if (ws) ws.close(); } catch (e) {} };
     ntfy = link;
