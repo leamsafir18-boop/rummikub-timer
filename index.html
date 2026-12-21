@@ -187,6 +187,28 @@ footer.ok .sdot { background: var(--ok); }
 @media (max-width: 520px) { .brand { display: none; } .tools { width: 100%; justify-content: space-between; } }
 @media (max-height: 660px) { section { gap: 10px; } .hero { display: none; } }
 @media (prefers-reduced-motion: reduce) { #clock.hot { animation: none; } * { transition: none !important; } }
+
+/* Menu sheet */
+.sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
+.sheet[hidden] { display: none !important; }
+.sheet .panel { width: min(100%, 520px); background: #0d2420; border-radius: 20px 20px 0 0; padding: 18px 16px max(18px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; box-shadow: 0 -10px 30px rgba(0,0,0,.4); }
+.sheet h3 { margin: 0 0 6px; font-family: var(--font-display); font-size: 16px; text-align: center; }
+.menu-btn { min-height: 52px; border-radius: 12px; border: 0; background: color-mix(in srgb, var(--ink) 9%, transparent); font-size: 17px; font-weight: 700; text-align: left; padding: 12px 16px; }
+.menu-btn:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.menu-btn.danger { color: var(--alert); }
+.menu-btn.close { text-align: center; background: transparent; border: 1.5px solid color-mix(in srgb, var(--ink) 30%, transparent); }
+
+/* Lobby editing and scores */
+.person .score { font-family: var(--font-display); font-size: 16px; min-width: 3ch; text-align: right; }
+.person .score.neg { color: var(--alert); }
+.person .score.pos { color: var(--ok); }
+.person input.input { min-height: 44px; padding: 8px 10px; font-size: 16px; flex: 1; }
+.tools-row { display: flex; gap: 8px; width: min(100%, 360px); }
+.tools-row .ghost { min-height: 48px; font-size: 14px; padding: 10px 12px; flex: 1; }
+.result { width: min(100%, 360px); text-align: center; font-weight: 700; color: var(--ok); margin: 0; }
+.penalty { margin: 0; text-align: center; font-size: 15px; font-weight: 700; color: var(--alert); max-width: 32ch; min-height: 20px; }
+.pts { width: 90px; flex: none !important; text-align: center; }
+.winner-pick[aria-pressed="true"] { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 18%, transparent); }
 </style>
 </head>
 <body>
@@ -194,12 +216,9 @@ footer.ok .sdot { background: var(--ok); }
   <header>
     <div class="brand">Rummikub timer</div>
     <div class="tools">
-      <button class="chip" id="invite" hidden>Invite</button>
       <button class="chip" id="pause" hidden>Pause</button>
-      <button class="chip" id="skip" hidden>Skip turn</button>
-      <button class="chip" id="newgame" hidden>New game</button>
       <button class="chip" id="mute" aria-pressed="false">Sound on</button>
-      <button class="chip" id="leave" hidden>Leave</button>
+      <button class="chip" id="menuBtn" hidden>Menu</button>
     </div>
   </header>
 
@@ -224,7 +243,7 @@ footer.ok .sdot { background: var(--ok); }
   <!-- Create -->
   <section id="create" class="top">
     <h2>Who is playing?</h2>
-    <p class="small">Put the names in playing order. You go first in the list.</p>
+    <p class="small">Put the names in playing order. You go first in the list. You can change this later.</p>
     <div class="people" id="nameList"></div>
     <button class="ghost" id="addName">Add player</button>
     <div class="field">
@@ -235,10 +254,10 @@ footer.ok .sdot { background: var(--ok); }
     <button class="chip" id="backHome1">Back</button>
   </section>
 
-  <!-- Pick seat -->
+  <!-- Pick who you are -->
   <section id="seat" class="top">
     <h2>Which one is you?</h2>
-    <p class="small">Only you can end your own turn. Your phone lights up and buzzes when it is your turn.</p>
+    <p class="small" id="seatNote">Only you can end your own turn. Your phone lights up and buzzes when it is your turn.</p>
     <div class="people" id="seatList"></div>
     <button class="ghost" id="watch">Just watching</button>
   </section>
@@ -256,9 +275,19 @@ footer.ok .sdot { background: var(--ok); }
     <div class="tile code" id="codeShow">ABCDE</div>
     <div class="qr" id="qr" aria-label="QR code to join"></div>
     <button class="ghost" id="share">Share link</button>
+    <p class="result" id="lastResult" hidden></p>
     <div class="people" id="lobbyList"></div>
+    <div class="tools-row" id="adminTools">
+      <button class="ghost" id="addPlayer">Add player</button>
+      <button class="ghost" id="shuffle">Random order</button>
+    </div>
+    <div class="field" id="lenField">
+      <label>Seconds per turn</label>
+      <div class="seg" id="lobbyLen"></div>
+    </div>
     <button class="linkish" id="change1">Change who I am</button>
     <button class="big" id="start">Start game</button>
+    <button class="linkish" id="resetScores" hidden>Reset scores</button>
     <p class="small" id="lobbyNote"></p>
   </section>
 
@@ -270,11 +299,37 @@ footer.ok .sdot { background: var(--ok); }
     <div class="bar" aria-hidden="true"><i id="fill"></i></div>
     <div class="state" id="state"></div>
     <button class="big" id="next">End turn</button>
+    <p class="penalty" id="penalty"></p>
     <div class="strip" id="strip"></div>
-    <button class="linkish" id="change2">Change who I am</button>
+  </section>
+
+  <!-- Round over -->
+  <section id="scoring" class="top">
+    <h2>Game over</h2>
+    <div id="scoreAdmin">
+      <p class="small">Tap who won, then type the points left in each other player's hand. A joker counts 30.</p>
+      <div class="people" id="scoreList" style="margin:14px auto"></div>
+      <p class="err" id="scoreErr"></p>
+      <button class="big" id="saveScores">Save scores</button>
+      <button class="linkish" id="cancelScores" style="display:block;margin:8px auto 0">Back to the game</button>
+    </div>
+    <p class="sub" id="scoreWait">The admin is adding up the scores.</p>
   </section>
 
   <footer id="net" hidden><span class="sdot"></span><span id="netText">Connecting</span></footer>
+</div>
+
+<div class="sheet" id="menu" hidden>
+  <div class="panel" role="dialog" aria-label="Game menu">
+    <h3>Game menu</h3>
+    <button class="menu-btn" id="mInvite">Invite friends</button>
+    <button class="menu-btn" id="mChange">Change who I am</button>
+    <button class="menu-btn admin-only" id="mSkip">Skip this turn</button>
+    <button class="menu-btn admin-only" id="mRound">Game over, add scores</button>
+    <button class="menu-btn admin-only" id="mLobby">Back to the lobby</button>
+    <button class="menu-btn danger" id="mLeave">Leave game</button>
+    <button class="menu-btn close" id="mClose">Close</button>
+  </div>
 </div>
 <div class="toast" id="toast" role="status"></div>
 
@@ -2593,18 +2648,20 @@ var qrcode = function() {
   var LENS = [30, 60, 90, 120];
   var ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   var BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
-  var TOPIC = 'rkt-ls7/v1/room/';
+  var TOPIC = 'rkt-ls7/v2/room/';
+  var MAXP = 6;
   var $ = function (id) { return document.getElementById(id); };
   var store = {
     get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   };
+  function rid(n) { return Math.random().toString(36).slice(2, 2 + (n || 8)); }
   var myId = store.get('rkt-id');
-  if (!myId) { myId = Math.random().toString(36).slice(2, 10); store.set('rkt-id', myId); }
+  if (!myId) { myId = rid(10); store.set('rkt-id', myId); }
 
   var view = 'home';
   var room = null;
-  var seat = -1;
+  var myPid = '';        /* '' unknown, 'watch' watching, otherwise a player id */
   var G = null;
   var clients = [];
   var ntfy = null;
@@ -2613,6 +2670,7 @@ var qrcode = function() {
   var draftLen = 60;
   var lastSec = -1, lastTurn = -1, lastOver = false;
   var ac = null, wake = null, findTimer = null;
+  var scoreWinner = -1, scorePts = {};
 
   /* Sound */
   function ctx() {
@@ -2646,6 +2704,7 @@ var qrcode = function() {
   }
   function buzzer() { tone(150, 1.1, 'sawtooth', 0.22, 0); tone(157, 1.1, 'sawtooth', 0.18, 0); tone(75, 1.1, 'square', 0.12, 0); }
   function myTurnSound() { tone(523, 0.12, 'triangle', 0.25, 0); tone(784, 0.22, 'triangle', 0.25, 0.12); }
+  function winSound() { tone(523, 0.15, 'triangle', 0.25, 0); tone(659, 0.15, 'triangle', 0.25, 0.14); tone(784, 0.3, 'triangle', 0.25, 0.28); }
   function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
   document.addEventListener('pointerdown', function () { if (ac && ac.state === 'suspended') ac.resume(); }, true);
 
@@ -2661,22 +2720,29 @@ var qrcode = function() {
 
   function toast(msg) {
     var t = $('toast'); t.textContent = msg; t.classList.add('on');
-    clearTimeout(toast.h); toast.h = setTimeout(function () { t.classList.remove('on'); }, 2200);
+    clearTimeout(toast.h); toast.h = setTimeout(function () { t.classList.remove('on'); }, 2600);
   }
   function color(i) { return COLORS[i % COLORS.length]; }
   function name(i) { return (G && G.players[i]) || ('Player ' + (i + 1)); }
+  function mySeat() { return G ? G.pids.indexOf(myPid) : -1; }
+  function isAdmin() { return !!G && G.admin === myId; }
   function link() { return location.href.split('#')[0] + '#' + room.toLowerCase(); }
+  function saveLast() { store.set('rkt-last', JSON.stringify({ room: room, pid: myPid })); }
 
   /* Sync */
   function newer(a, b) { return !b || a.rev > b.rev || (a.rev === b.rev && a.by > b.by); }
+  function valid(s) {
+    return s && s.v === 2 && Array.isArray(s.players) && Array.isArray(s.pids) && Array.isArray(s.scores) &&
+      s.players.length >= 1 && s.players.length <= MAXP && s.pids.length === s.players.length && s.scores.length === s.players.length;
+  }
   function connect(code) {
     disconnect();
     room = code;
     var topic = TOPIC + code;
-    BROKERS.forEach(function (url) {
+    if (window.mqtt) BROKERS.forEach(function (url) {
       var c;
       try {
-        c = mqtt.connect(url, { clientId: 'rkt_' + myId + '_' + Math.random().toString(36).slice(2, 6), keepalive: 30, reconnectPeriod: 2000, connectTimeout: 8000, clean: true });
+        c = mqtt.connect(url, { clientId: 'rkt_' + myId + '_' + rid(4), keepalive: 30, reconnectPeriod: 2000, connectTimeout: 8000, clean: true });
       } catch (e) { return; }
       c.on('connect', function () {
         c.subscribe(topic, { qos: 1 });
@@ -2698,20 +2764,20 @@ var qrcode = function() {
   function receive(text, reply) {
     var s;
     try { s = JSON.parse(text); } catch (e) { return; }
-    if (!s || s.v !== 1 || !Array.isArray(s.players) || !s.players.length) return;
+    if (!valid(s)) return;
     if (newer(s, G)) apply(s);
     else if (G && reply && newer(G, s)) reply(JSON.stringify(G));
   }
   /* Second sync path over normal https (port 443), for networks that block the others */
   function connectNtfy(code) {
-    var topic = 'rktls7_' + code;
+    var topic = 'rktls8_' + code;
     var since = 'all', closed = false, ws = null;
-    var link = { connected: false };
+    var lnk = { connected: false };
     function open() {
       if (closed) return;
       try { ws = new WebSocket('wss://ntfy.sh/' + topic + '/ws?since=' + since); }
       catch (e) { setTimeout(open, 3000); return; }
-      ws.onopen = function () { link.connected = true; netRender(); };
+      ws.onopen = function () { lnk.connected = true; netRender(); };
       ws.onmessage = function (ev) {
         var m;
         try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -2720,14 +2786,14 @@ var qrcode = function() {
         receive(m.message, null);
       };
       ws.onerror = function () {};
-      ws.onclose = function () { link.connected = false; netRender(); if (!closed) setTimeout(open, 2500); };
+      ws.onclose = function () { lnk.connected = false; netRender(); if (!closed) setTimeout(open, 2500); };
     }
-    link.publish = function (msg) {
+    lnk.publish = function (msg) {
       var url = 'https://ntfy.sh/' + topic + '/publish?message=' + encodeURIComponent(msg);
       try { var img = new Image(); img.src = url; } catch (e) {}
     };
-    link.end = function () { closed = true; link.connected = false; try { if (ws) ws.close(); } catch (e) {} };
-    ntfy = link;
+    lnk.end = function () { closed = true; lnk.connected = false; try { if (ws) ws.close(); } catch (e) {} };
+    ntfy = lnk;
     open();
   }
   function disconnect() {
@@ -2745,7 +2811,7 @@ var qrcode = function() {
   }
   function commit(change) {
     var s = JSON.parse(JSON.stringify(G));
-    change(s);
+    if (change(s) === false) return;
     s.rev = G.rev + 1; s.by = myId; s.t = Date.now();
     apply(s);
     publish();
@@ -2763,26 +2829,35 @@ var qrcode = function() {
     var first = !G;
     var prev = G;
     G = s;
-    store.set('rkt-last', JSON.stringify({ room: room, seat: seat }));
     if (first) {
       clearTimeout(findTimer);
       lastTurn = s.turnNo; lastOver = isOver(); lastSec = secLeft().sec;
-      if (seat === -2 || seat >= s.players.length) { show('seat'); return; }
     }
-    if (s.players.length <= seat) seat = -1;
-    if (view !== 'seat') show(s.phase === 'game' ? 'game' : 'lobby');
-    else renderSeat();
+    var lost = myPid !== 'watch' && mySeat() < 0;
+    if (lost) {
+      if (prev && myPid && prev.pids.indexOf(myPid) >= 0) toast('Your name was removed. Pick who you are.');
+      if (view !== 'seat') show('seat'); else renderSeat();
+      render();
+      return;
+    }
+    if (prev && s.rounds > prev.rounds && s.last) {
+      winSound();
+      toast(s.last + ' won the game');
+    }
+    var want = s.phase === 'game' ? 'game' : (s.phase === 'scoring' ? 'scoring' : 'lobby');
+    if (view === 'seat') renderSeat();
+    else if (view !== want) show(want);
     if (s.phase === 'game' && s.turnNo !== lastTurn) {
       lastTurn = s.turnNo; lastOver = false; lastSec = secLeft().sec;
-      if (seat === s.cur) { myTurnSound(); buzz([120, 60, 120]); }
+      if (mySeat() === s.cur) { myTurnSound(); buzz([120, 60, 120]); }
       else clickSound();
     }
-    if (prev && prev.running !== s.running && prev.turnNo === s.turnNo) tone(440, 0.07, 'triangle', 0.15, 0, 300);
+    if (prev && prev.phase === 'game' && s.phase === 'game' && prev.running !== s.running && prev.turnNo === s.turnNo) tone(440, 0.07, 'triangle', 0.15, 0, 300);
     render();
   }
 
   /* Clock */
-  function isOver() { return G && G.phase === 'game' && G.running && Date.now() >= G.deadline; }
+  function isOver() { return !!G && G.phase === 'game' && G.running && Date.now() >= G.deadline; }
   function secLeft() {
     if (!G) return { rem: 0, sec: 0 };
     var full = G.turnLen * 1000;
@@ -2809,19 +2884,17 @@ var qrcode = function() {
   setInterval(loop, 100);
 
   /* Actions */
+  function freshTurn(s) { s.running = true; s.remaining = s.turnLen * 1000; s.deadline = Date.now() + s.remaining; }
   function endTurn() {
     var turn = G.turnNo;
     commit(function (s) {
-      if (s.turnNo !== turn) return;
+      if (s.turnNo !== turn || s.phase !== 'game') return false;
       s.cur = (s.cur + 1) % s.players.length;
       if (s.cur === 0) s.round++;
       s.turnNo++;
-      s.running = true;
-      s.remaining = s.turnLen * 1000;
-      s.deadline = Date.now() + s.remaining;
+      freshTurn(s);
     });
   }
-  function isAdmin() { return !!G && (!G.admin || G.admin === myId); }
   function togglePause() {
     if (!G || G.phase !== 'game' || isOver() || !isAdmin()) return;
     commit(function (s) {
@@ -2829,8 +2902,7 @@ var qrcode = function() {
       else { s.deadline = Date.now() + s.remaining; s.running = true; }
     });
   }
-  function canEnd() { return G && (seat === G.cur || isOver()); }
-  function skipTurn() { if (isAdmin() && G && G.phase === 'game') { ctx(); endTurn(); } }
+  function canEnd() { return !!G && (mySeat() === G.cur || isOver()); }
   function act() {
     if (!G || G.phase !== 'game') return;
     ctx(); keepAwake();
@@ -2842,19 +2914,76 @@ var qrcode = function() {
     else { toast('Only ' + name(G.cur) + ' can end this turn'); buzz(60); }
   }
   function startGame() {
-    if (!isAdmin()) return;
+    if (!isAdmin() || G.players.length < 2) { if (G && G.players.length < 2) toast('Add at least 2 players'); return; }
     ctx();
     commit(function (s) {
       s.phase = 'game'; s.cur = 0; s.round = 1; s.turnNo = (s.turnNo || 0) + 1;
-      s.running = true; s.remaining = s.turnLen * 1000; s.deadline = Date.now() + s.remaining;
+      freshTurn(s);
     });
     tone(392, 0.12, 'triangle', 0.2, 0); tone(587, 0.2, 'triangle', 0.2, 0.1);
     keepAwake();
   }
-  function newGame() {
+  function toLobby() {
     if (!isAdmin()) return;
     commit(function (s) { s.phase = 'lobby'; s.running = false; s.remaining = s.turnLen * 1000; s.cur = 0; s.round = 1; });
   }
+  function openScoring() {
+    if (!isAdmin()) return;
+    scoreWinner = -1; scorePts = {};
+    commit(function (s) {
+      if (s.phase === 'game' && s.running) { s.remaining = Math.max(0, s.deadline - Date.now()); s.running = false; }
+      s.phase = 'scoring';
+    });
+  }
+  function cancelScoring() {
+    if (!isAdmin()) return;
+    commit(function (s) { s.phase = 'game'; });
+  }
+  function saveScoring() {
+    if (scoreWinner < 0) { $('scoreErr').textContent = 'Tap who won first.'; return; }
+    var total = 0, pts = [];
+    for (var i = 0; i < G.players.length; i++) {
+      if (i === scoreWinner) { pts.push(0); continue; }
+      var v = parseInt(scorePts[i], 10);
+      if (isNaN(v) || v < 0) { $('scoreErr').textContent = 'Add the points left for ' + name(i) + '. Type 0 if none.'; return; }
+      pts.push(v); total += v;
+    }
+    $('scoreErr').textContent = '';
+    var w = scoreWinner;
+    commit(function (s) {
+      for (var j = 0; j < s.players.length; j++) s.scores[j] += (j === w ? total : -pts[j]);
+      s.rounds = (s.rounds || 0) + 1;
+      s.last = s.players[w];
+      s.phase = 'lobby'; s.running = false; s.remaining = s.turnLen * 1000; s.cur = 0; s.round = 1;
+    });
+  }
+  /* Admin edits in the lobby */
+  function renamePlayer(i, v) {
+    v = (v || '').trim().slice(0, 18);
+    if (!v || v === G.players[i]) return;
+    commit(function (s) { s.players[i] = v; });
+  }
+  function removePlayer(i) {
+    if (G.players.length <= 2) { toast('A game needs at least 2 players'); return; }
+    commit(function (s) { s.players.splice(i, 1); s.pids.splice(i, 1); s.scores.splice(i, 1); });
+  }
+  function addPlayer() {
+    if (G.players.length >= MAXP) return;
+    commit(function (s) { s.players.push('Player ' + (s.players.length + 1)); s.pids.push(rid(6)); s.scores.push(0); });
+  }
+  function shuffleOrder() {
+    commit(function (s) {
+      var idx = s.players.map(function (p, i) { return i; });
+      for (var i = idx.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = idx[i]; idx[i] = idx[j]; idx[j] = t; }
+      s.players = idx.map(function (k) { return G.players[k]; });
+      s.pids = idx.map(function (k) { return G.pids[k]; });
+      s.scores = idx.map(function (k) { return G.scores[k]; });
+    });
+    toast('New playing order');
+  }
+  function setLen(l) { commit(function (s) { s.turnLen = l; s.remaining = l * 1000; }); }
+  function resetScores() { commit(function (s) { s.scores = s.scores.map(function () { return 0; }); s.rounds = 0; s.last = ''; }); }
+
   function makeCode() {
     var c = '';
     var r = new Uint32Array(5);
@@ -2863,17 +2992,18 @@ var qrcode = function() {
     return c;
   }
   function createGame() {
-    var names = draftNames.map(function (n) { return n.trim().slice(0, 18); });
-    names = names.map(function (n, i) { return n || ('Player ' + (i + 1)); });
+    var names = draftNames.map(function (n, i) { return n.trim().slice(0, 18) || ('Player ' + (i + 1)); });
     if (names.length < 2) return;
     if (draftNames[0].trim()) store.set('rkt-myname', draftNames[0].trim());
     ctx();
     var code = makeCode();
-    seat = 0;
+    var pids = names.map(function () { return rid(6); });
+    myPid = pids[0];
     G = null;
     connect(code);
     history.replaceState(null, '', '#' + code.toLowerCase());
-    apply({ v: 1, rev: 1, by: myId, t: Date.now(), players: names, admin: myId, hostSeat: 0, turnLen: draftLen, phase: 'lobby', cur: 0, round: 1, turnNo: 0, running: false, remaining: draftLen * 1000, deadline: 0 });
+    saveLast();
+    apply({ v: 2, rev: 1, by: myId, t: Date.now(), admin: myId, hostPid: pids[0], players: names, pids: pids, scores: names.map(function () { return 0; }), rounds: 0, last: '', turnLen: draftLen, phase: 'lobby', cur: 0, round: 1, turnNo: 0, running: false, remaining: draftLen * 1000, deadline: 0 });
     publish();
   }
   function joinGame(code) {
@@ -2883,7 +3013,7 @@ var qrcode = function() {
     ctx();
     var last = null;
     try { last = JSON.parse(store.get('rkt-last') || 'null'); } catch (e) {}
-    seat = last && last.room === code && typeof last.seat === 'number' ? last.seat : -2;
+    myPid = last && last.room === code && typeof last.pid === 'string' ? last.pid : '';
     G = null;
     history.replaceState(null, '', '#' + code.toLowerCase());
     $('findTitle').textContent = 'Finding game ' + code;
@@ -2892,25 +3022,28 @@ var qrcode = function() {
     connect(code);
     clearTimeout(findTimer);
     findTimer = setTimeout(function () {
-      if (!G) $('findSub').textContent = online() ? 'No game found with that code yet. Check the code, or wait for the host to create it.' : 'Still connecting. Check your internet connection.';
+      if (!G) $('findSub').textContent = online() ? 'No game found with that code yet. Check the code, or wait for the admin to create it.' : 'Still connecting. Check your internet connection.';
     }, 7000);
   }
   function leave() {
+    closeMenu();
     disconnect(); letSleep();
-    room = null; G = null; seat = -1;
+    room = null; G = null; myPid = '';
     history.replaceState(null, '', location.pathname + location.search);
     show('home');
   }
-  function pickSeat(i) {
-    seat = i;
+  function pickSeat(pid) {
+    myPid = pid;
     ctx();
-    store.set('rkt-last', JSON.stringify({ room: room, seat: seat }));
-    if (i >= 0 && G.players[i]) store.set('rkt-myname', G.players[i]);
-    if (G.admin === myId && G.hostSeat !== i) commit(function (s) { s.hostSeat = i; });
-    show(G.phase === 'game' ? 'game' : 'lobby');
+    saveLast();
+    var i = mySeat();
+    if (i >= 0) store.set('rkt-myname', G.players[i]);
+    if (isAdmin() && G.hostPid !== pid) commit(function (s) { s.hostPid = pid; });
+    show(G.phase === 'game' ? 'game' : (G.phase === 'scoring' ? 'scoring' : 'lobby'));
     render();
   }
   function share() {
+    closeMenu();
     var url = link();
     var data = { title: 'Rummikub timer', text: 'Join my Rummikub game, code ' + room, url: url };
     if (navigator.share) { navigator.share(data).catch(function () {}); return; }
@@ -2926,25 +3059,55 @@ var qrcode = function() {
     try { document.execCommand('copy'); toast('Link copied'); } catch (e) { toast(text); }
     ta.remove();
   }
+  function openMenu() {
+    var admin = isAdmin();
+    document.querySelectorAll('.admin-only').forEach(function (b) { b.hidden = !admin; });
+    $('menu').hidden = false;
+  }
+  function closeMenu() { $('menu').hidden = true; }
 
   /* Views */
   function show(v) {
     view = v;
-    ['home', 'create', 'seat', 'finding', 'lobby', 'game'].forEach(function (id) { $(id).classList.toggle('on', id === v); });
+    ['home', 'create', 'seat', 'finding', 'lobby', 'game', 'scoring'].forEach(function (id) { $(id).classList.toggle('on', id === v); });
     if (v === 'game') keepAwake(); else letSleep();
     if (v === 'create') renderCreate();
     if (v === 'seat') renderSeat();
     if (v === 'lobby') renderLobby();
+    if (v === 'scoring') renderScoring();
     render();
   }
-  function personRow(i, tag) {
+  function scoreSpan(i) {
+    var sc = document.createElement('span');
+    var v = G.scores[i] || 0;
+    sc.className = 'score' + (v < 0 ? ' neg' : (v > 0 ? ' pos' : ''));
+    sc.textContent = (v > 0 ? '+' : '') + v;
+    return sc;
+  }
+  function personRow(i, tag, opts) {
+    opts = opts || {};
     var el = document.createElement(tag);
     el.className = 'person';
     var n = document.createElement('span'); n.className = 'tile num'; n.style.color = color(i); n.textContent = i + 1;
-    var t = document.createElement('span'); t.textContent = name(i); t.style.flex = '1';
-    el.appendChild(n); el.appendChild(t);
-    if (i === seat) { var m = document.createElement('span'); m.className = 'me'; m.textContent = 'You'; el.appendChild(m); }
-    if (G && G.admin && G.hostSeat === i) { var a = document.createElement('span'); a.className = 'tag'; a.textContent = 'Admin'; el.appendChild(a); }
+    el.appendChild(n);
+    if (opts.edit) {
+      var inp = document.createElement('input'); inp.className = 'input'; inp.id = 'lp' + G.pids[i]; inp.maxLength = 18; inp.value = G.players[i];
+      inp.setAttribute('aria-label', 'Player ' + (i + 1) + ' name');
+      inp.addEventListener('change', function () { renamePlayer(i, inp.value); });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') inp.blur(); });
+      el.appendChild(inp);
+    } else {
+      var t = document.createElement('span'); t.textContent = name(i); t.style.flex = '1';
+      el.appendChild(t);
+    }
+    if (G.pids[i] === myPid) { var m = document.createElement('span'); m.className = 'me'; m.textContent = 'You'; el.appendChild(m); }
+    if (G.hostPid && G.hostPid === G.pids[i]) { var a = document.createElement('span'); a.className = 'tag'; a.textContent = 'Admin'; el.appendChild(a); }
+    if (opts.score && G.rounds > 0) el.appendChild(scoreSpan(i));
+    if (opts.edit && G.players.length > 2) {
+      var x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + name(i));
+      x.addEventListener('click', function () { removePlayer(i); });
+      el.appendChild(x);
+    }
     return el;
   }
   function renderCreate() {
@@ -2964,33 +3127,49 @@ var qrcode = function() {
       }
       box.appendChild(r);
     });
-    $('addName').hidden = draftNames.length >= 6;
-    var seg = $('lenSeg'); seg.innerHTML = '';
+    $('addName').hidden = draftNames.length >= MAXP;
+    segment($('lenSeg'), draftLen, function (l) { draftLen = l; renderCreate(); });
+  }
+  function segment(box, cur, onPick) {
+    box.innerHTML = '';
     LENS.forEach(function (l) {
-      var b = document.createElement('button'); b.textContent = l; b.setAttribute('aria-pressed', String(l === draftLen));
-      b.addEventListener('click', function () { draftLen = l; renderCreate(); });
-      seg.appendChild(b);
+      var b = document.createElement('button'); b.textContent = l; b.setAttribute('aria-pressed', String(l === cur));
+      b.addEventListener('click', function () { onPick(l); });
+      box.appendChild(b);
     });
   }
   function renderSeat() {
     var box = $('seatList'); box.innerHTML = '';
     if (!G) return;
+    $('seatNote').textContent = (myPid && myPid !== 'watch' && mySeat() < 0)
+      ? 'Your name is no longer in the game. Pick who you are.'
+      : 'Only you can end your own turn. Your phone lights up and buzzes when it is your turn.';
     G.players.forEach(function (p, i) {
       var b = personRow(i, 'button');
-      b.addEventListener('click', function () { pickSeat(i); });
+      var pid = G.pids[i];
+      b.addEventListener('click', function () { pickSeat(pid); });
       box.appendChild(b);
     });
   }
   var qrFor = '';
   function renderLobby() {
     if (!G) return;
+    var admin = isAdmin();
     $('codeShow').textContent = room;
-    $('start').hidden = !isAdmin();
-    $('lobbyNote').textContent = isAdmin()
-      ? 'You are the admin: you start, pause, skip and restart. Players end only their own turn, and anyone can skip once time runs out.'
-      : 'Waiting for the admin to start the game. You can only end your own turn.';
     var box = $('lobbyList'); box.innerHTML = '';
-    G.players.forEach(function (p, i) { box.appendChild(personRow(i, 'div')); });
+    G.players.forEach(function (p, i) { box.appendChild(personRow(i, 'div', { edit: admin, score: true })); });
+    $('adminTools').hidden = !admin;
+    $('addPlayer').hidden = G.players.length >= MAXP;
+    $('lenField').hidden = !admin;
+    if (admin) segment($('lobbyLen'), G.turnLen, setLen);
+    $('start').hidden = !admin;
+    $('start').textContent = G.rounds > 0 ? 'Start game ' + (G.rounds + 1) : 'Start game';
+    $('resetScores').hidden = !admin || !G.rounds;
+    $('lastResult').hidden = !G.last;
+    $('lastResult').textContent = G.last ? G.last + ' won game ' + G.rounds : '';
+    $('lobbyNote').textContent = admin
+      ? 'You are the admin. Tap a name to rename it. You start, pause, skip and add scores.'
+      : 'Waiting for the admin to start. ' + G.turnLen + ' seconds per turn. You can only end your own turn.';
     if (qrFor !== room && window.qrcode) {
       try {
         var q = qrcode(0, 'M'); q.addData(link()); q.make();
@@ -2999,15 +3178,40 @@ var qrcode = function() {
       } catch (e) { $('qr').hidden = true; }
     }
   }
-  function render() {
-    var inRoom = !!(G && room && (view === 'lobby' || view === 'game'));
-    var game = view === 'game' && G && G.phase === 'game';
-    $('invite').hidden = !game;
+  function renderScoring() {
+    if (!G) return;
     var admin = isAdmin();
+    $('scoreAdmin').hidden = !admin;
+    $('scoreWait').hidden = admin;
+    if (!admin) return;
+    var box = $('scoreList'); box.innerHTML = '';
+    G.players.forEach(function (p, i) {
+      var row = document.createElement('div'); row.className = 'row';
+      var b = personRow(i, 'button');
+      b.classList.add('winner-pick');
+      b.setAttribute('aria-pressed', String(i === scoreWinner));
+      b.addEventListener('click', function () { scoreWinner = i; renderScoring(); });
+      row.appendChild(b);
+      if (i !== scoreWinner) {
+        var inp = document.createElement('input'); inp.className = 'input pts'; inp.id = 'pts' + G.pids[i];
+        inp.type = 'number'; inp.inputMode = 'numeric'; inp.min = '0'; inp.placeholder = 'Points';
+        inp.setAttribute('aria-label', 'Points left for ' + name(i));
+        if (scorePts[i] != null) inp.value = scorePts[i];
+        inp.addEventListener('input', function () { scorePts[i] = inp.value; });
+        row.appendChild(inp);
+      } else {
+        var w = document.createElement('span'); w.className = 'pts'; w.style.textAlign = 'center'; w.style.fontWeight = '800'; w.style.color = 'var(--ok)'; w.textContent = 'Winner';
+        row.appendChild(w);
+      }
+      box.appendChild(row);
+    });
+  }
+  function render() {
+    var inRoom = !!(G && room && view !== 'home' && view !== 'create' && view !== 'finding');
+    var game = view === 'game' && G && G.phase === 'game';
+    var admin = isAdmin();
+    $('menuBtn').hidden = !inRoom;
     $('pause').hidden = !game || !admin;
-    $('skip').hidden = !game || !admin;
-    $('newgame').hidden = !game || !admin;
-    $('leave').hidden = !inRoom && view !== 'seat';
     $('mute').textContent = muted ? 'Sound off' : 'Sound on';
     $('mute').setAttribute('aria-pressed', String(muted));
     if (view === 'lobby') renderLobbyLive();
@@ -3015,14 +3219,15 @@ var qrcode = function() {
     var t = secLeft();
     var over = isOver();
     var paused = !G.running;
-    var mine = seat === G.cur;
+    var me = mySeat();
+    var mine = me === G.cur;
     document.body.classList.toggle('mine', mine);
     $('whoName').textContent = name(G.cur);
     $('sec').textContent = over ? 0 : t.sec;
     $('clock').style.color = color(G.cur);
     $('clock').classList.toggle('hot', G.running && !over && t.sec <= 10 && t.sec > 0);
     $('clock').classList.toggle('over', over);
-    $('clock').setAttribute('aria-label', name(G.cur) + ', ' + t.sec + ' seconds left' + (paused ? '. Resume' : (mine || over ? '. End turn' : '')));
+    $('clock').setAttribute('aria-label', name(G.cur) + ', ' + t.sec + ' seconds left' + (paused ? '' : (mine || over ? '. End turn' : '')));
     $('fill').style.transform = 'scaleX(' + (t.rem / (G.turnLen * 1000)) + ')';
     document.body.classList.toggle('alert', t.sec <= 10 && G.running);
     var st = $('state');
@@ -3031,6 +3236,7 @@ var qrcode = function() {
     else if (paused) { st.textContent = 'Paused'; }
     else if (t.sec <= 10) { st.textContent = 'Hurry up'; st.classList.add('hot-text'); }
     else { st.textContent = 'Round ' + G.round; }
+    $('penalty').textContent = over ? (mine ? 'Put the board back the way it was and draw 3 tiles.' : name(G.cur) + ' puts the board back and draws 3 tiles.') : '';
     var nb = $('next');
     if (paused) nb.textContent = admin ? 'Resume' : 'Paused';
     else if (mine) nb.textContent = over ? 'Next player' : 'End turn';
@@ -3038,9 +3244,8 @@ var qrcode = function() {
     nb.disabled = paused ? !admin : (!mine && !over);
     $('pause').textContent = paused ? 'Resume' : 'Pause';
     $('pause').disabled = over;
-    $('skip').disabled = paused;
     var s = $('strip');
-    var key = G.players.join('|') + '#' + G.cur + '#' + seat;
+    var key = G.players.join('|') + '#' + G.cur + '#' + me;
     if (s.dataset.k !== key) {
       s.dataset.k = key; s.innerHTML = '';
       G.players.forEach(function (p, i) {
@@ -3048,7 +3253,7 @@ var qrcode = function() {
         d.className = 'tile mini' + (i === G.cur ? ' cur' : '');
         d.style.color = color(i);
         var b = document.createElement('b'); b.textContent = i + 1;
-        var n = document.createElement('span'); n.textContent = (i === seat ? 'You' : p).slice(0, 8);
+        var n = document.createElement('span'); n.textContent = (i === me ? 'You' : p).slice(0, 8);
         d.appendChild(b); d.appendChild(n);
         s.appendChild(d);
       });
@@ -3056,35 +3261,48 @@ var qrcode = function() {
   }
   var lobbyKey = '';
   function renderLobbyLive() {
-    var k = room + G.players.join('|') + seat + '|' + G.hostSeat + '|' + G.admin;
-    if (k !== lobbyKey) { lobbyKey = k; renderLobby(); }
+    var k = [room, G.players.join('|'), G.pids.join('|'), G.scores.join('|'), myPid, G.hostPid, G.admin, G.turnLen, G.rounds, G.last].join('#');
+    if (k === lobbyKey) return;
+    var a = document.activeElement;
+    if (a && a.tagName === 'INPUT' && $('lobby').contains(a)) return; /* don't wipe a name being typed */
+    lobbyKey = k; renderLobby();
   }
 
   /* Wire up */
   $('goCreate').addEventListener('click', function () { ctx(); show('create'); });
   $('goJoin').addEventListener('click', function () { joinGame($('codeIn').value); });
   $('codeIn').addEventListener('keydown', function (e) { if (e.key === 'Enter') joinGame($('codeIn').value); });
-  $('addName').addEventListener('click', function () { if (draftNames.length < 6) { draftNames.push(''); renderCreate(); var el = $('nm' + (draftNames.length - 1)); if (el) el.focus(); } });
+  $('addName').addEventListener('click', function () { if (draftNames.length < MAXP) { draftNames.push(''); renderCreate(); var el = $('nm' + (draftNames.length - 1)); if (el) el.focus(); } });
   $('doCreate').addEventListener('click', createGame);
   $('backHome1').addEventListener('click', function () { show('home'); });
   $('backHome2').addEventListener('click', leave);
-  $('watch').addEventListener('click', function () { pickSeat(-1); });
+  $('watch').addEventListener('click', function () { pickSeat('watch'); });
   $('share').addEventListener('click', share);
-  $('invite').addEventListener('click', share);
   $('start').addEventListener('click', startGame);
+  $('addPlayer').addEventListener('click', addPlayer);
+  $('shuffle').addEventListener('click', shuffleOrder);
+  $('resetScores').addEventListener('click', resetScores);
+  $('change1').addEventListener('click', function () { show('seat'); });
   $('clock').addEventListener('click', act);
   $('next').addEventListener('click', act);
   $('pause').addEventListener('click', function () { ctx(); togglePause(); });
-  $('newgame').addEventListener('click', newGame);
-  $('skip').addEventListener('click', skipTurn);
-  $('change1').addEventListener('click', function () { show('seat'); });
-  $('change2').addEventListener('click', function () { show('seat'); });
-  $('leave').addEventListener('click', leave);
+  $('saveScores').addEventListener('click', saveScoring);
+  $('cancelScores').addEventListener('click', cancelScoring);
+  $('menuBtn').addEventListener('click', openMenu);
+  $('mClose').addEventListener('click', closeMenu);
+  $('menu').addEventListener('click', function (e) { if (e.target === $('menu')) closeMenu(); });
+  $('mInvite').addEventListener('click', share);
+  $('mChange').addEventListener('click', function () { closeMenu(); show('seat'); });
+  $('mSkip').addEventListener('click', function () { closeMenu(); if (isAdmin() && G && G.phase === 'game') { ctx(); endTurn(); } });
+  $('mRound').addEventListener('click', function () { closeMenu(); openScoring(); });
+  $('mLobby').addEventListener('click', function () { closeMenu(); toLobby(); });
+  $('mLeave').addEventListener('click', leave);
   $('mute').addEventListener('click', function () {
     muted = !muted; store.set('rkt-muted', muted ? '1' : '0'); render();
     if (!muted) tone(660, 0.1, 'triangle', 0.2, 0);
   });
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeMenu();
     if (e.key !== ' ' || view !== 'game') return;
     var el = e.target;
     if (el && (el.tagName === 'INPUT' || (el.tagName === 'BUTTON' && el.id !== 'clock' && el.id !== 'next'))) return;
