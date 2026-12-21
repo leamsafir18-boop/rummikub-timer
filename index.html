@@ -144,6 +144,8 @@ h2 { font-family: var(--font-display); font-weight: 800; font-size: 22px; margin
 button.person:hover { border-color: color-mix(in srgb, var(--ink) 40%, transparent); }
 .person .num { font-family: var(--font-display); width: 32px; height: 42px; font-size: 18px; box-shadow: 0 3px 0 var(--tile-edge); flex: none; border-radius: 8px; }
 .person .me { margin-left: auto; font-size: 13px; color: var(--ok); }
+.person .tag { font-size: 12px; font-weight: 700; color: #14211d; background: var(--tile); border-radius: 999px; padding: 3px 9px; }
+.linkish { background: transparent; border: 0; color: var(--ink-soft); font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 40px; padding: 6px 10px; }
 
 /* Game */
 .who { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 10px; text-align: center; }
@@ -194,6 +196,7 @@ footer.ok .sdot { background: var(--ok); }
     <div class="tools">
       <button class="chip" id="invite" hidden>Invite</button>
       <button class="chip" id="pause" hidden>Pause</button>
+      <button class="chip" id="skip" hidden>Skip turn</button>
       <button class="chip" id="newgame" hidden>New game</button>
       <button class="chip" id="mute" aria-pressed="false">Sound on</button>
       <button class="chip" id="leave" hidden>Leave</button>
@@ -254,8 +257,9 @@ footer.ok .sdot { background: var(--ok); }
     <div class="qr" id="qr" aria-label="QR code to join"></div>
     <button class="ghost" id="share">Share link</button>
     <div class="people" id="lobbyList"></div>
+    <button class="linkish" id="change1">Change who I am</button>
     <button class="big" id="start">Start game</button>
-    <p class="small">Only the player whose turn it is can end it. If their time runs out, anyone can skip to the next player.</p>
+    <p class="small" id="lobbyNote"></p>
   </section>
 
   <!-- Game -->
@@ -267,6 +271,7 @@ footer.ok .sdot { background: var(--ok); }
     <div class="state" id="state"></div>
     <button class="big" id="next">End turn</button>
     <div class="strip" id="strip"></div>
+    <button class="linkish" id="change2">Change who I am</button>
   </section>
 
   <footer id="net" hidden><span class="sdot"></span><span id="netText">Connecting</span></footer>
@@ -2766,6 +2771,7 @@ var qrcode = function() {
     }
     if (s.players.length <= seat) seat = -1;
     if (view !== 'seat') show(s.phase === 'game' ? 'game' : 'lobby');
+    else renderSeat();
     if (s.phase === 'game' && s.turnNo !== lastTurn) {
       lastTurn = s.turnNo; lastOver = false; lastSec = secLeft().sec;
       if (seat === s.cur) { myTurnSound(); buzz([120, 60, 120]); }
@@ -2815,22 +2821,28 @@ var qrcode = function() {
       s.deadline = Date.now() + s.remaining;
     });
   }
+  function isAdmin() { return !!G && (!G.admin || G.admin === myId); }
   function togglePause() {
-    if (!G || G.phase !== 'game' || isOver()) return;
+    if (!G || G.phase !== 'game' || isOver() || !isAdmin()) return;
     commit(function (s) {
       if (s.running) { s.remaining = Math.max(0, s.deadline - Date.now()); s.running = false; }
       else { s.deadline = Date.now() + s.remaining; s.running = true; }
     });
   }
   function canEnd() { return G && (seat === G.cur || isOver()); }
+  function skipTurn() { if (isAdmin() && G && G.phase === 'game') { ctx(); endTurn(); } }
   function act() {
     if (!G || G.phase !== 'game') return;
     ctx(); keepAwake();
-    if (!G.running) { togglePause(); return; }
+    if (!G.running) {
+      if (isAdmin()) togglePause(); else toast('The admin paused the game');
+      return;
+    }
     if (canEnd()) endTurn();
     else { toast('Only ' + name(G.cur) + ' can end this turn'); buzz(60); }
   }
   function startGame() {
+    if (!isAdmin()) return;
     ctx();
     commit(function (s) {
       s.phase = 'game'; s.cur = 0; s.round = 1; s.turnNo = (s.turnNo || 0) + 1;
@@ -2840,6 +2852,7 @@ var qrcode = function() {
     keepAwake();
   }
   function newGame() {
+    if (!isAdmin()) return;
     commit(function (s) { s.phase = 'lobby'; s.running = false; s.remaining = s.turnLen * 1000; s.cur = 0; s.round = 1; });
   }
   function makeCode() {
@@ -2860,7 +2873,7 @@ var qrcode = function() {
     G = null;
     connect(code);
     history.replaceState(null, '', '#' + code.toLowerCase());
-    apply({ v: 1, rev: 1, by: myId, t: Date.now(), players: names, turnLen: draftLen, phase: 'lobby', cur: 0, round: 1, turnNo: 0, running: false, remaining: draftLen * 1000, deadline: 0 });
+    apply({ v: 1, rev: 1, by: myId, t: Date.now(), players: names, admin: myId, hostSeat: 0, turnLen: draftLen, phase: 'lobby', cur: 0, round: 1, turnNo: 0, running: false, remaining: draftLen * 1000, deadline: 0 });
     publish();
   }
   function joinGame(code) {
@@ -2893,6 +2906,7 @@ var qrcode = function() {
     ctx();
     store.set('rkt-last', JSON.stringify({ room: room, seat: seat }));
     if (i >= 0 && G.players[i]) store.set('rkt-myname', G.players[i]);
+    if (G.admin === myId && G.hostSeat !== i) commit(function (s) { s.hostSeat = i; });
     show(G.phase === 'game' ? 'game' : 'lobby');
     render();
   }
@@ -2927,9 +2941,10 @@ var qrcode = function() {
     var el = document.createElement(tag);
     el.className = 'person';
     var n = document.createElement('span'); n.className = 'tile num'; n.style.color = color(i); n.textContent = i + 1;
-    var t = document.createElement('span'); t.textContent = name(i);
+    var t = document.createElement('span'); t.textContent = name(i); t.style.flex = '1';
     el.appendChild(n); el.appendChild(t);
     if (i === seat) { var m = document.createElement('span'); m.className = 'me'; m.textContent = 'You'; el.appendChild(m); }
+    if (G && G.admin && G.hostSeat === i) { var a = document.createElement('span'); a.className = 'tag'; a.textContent = 'Admin'; el.appendChild(a); }
     return el;
   }
   function renderCreate() {
@@ -2970,6 +2985,10 @@ var qrcode = function() {
   function renderLobby() {
     if (!G) return;
     $('codeShow').textContent = room;
+    $('start').hidden = !isAdmin();
+    $('lobbyNote').textContent = isAdmin()
+      ? 'You are the admin: you start, pause, skip and restart. Players end only their own turn, and anyone can skip once time runs out.'
+      : 'Waiting for the admin to start the game. You can only end your own turn.';
     var box = $('lobbyList'); box.innerHTML = '';
     G.players.forEach(function (p, i) { box.appendChild(personRow(i, 'div')); });
     if (qrFor !== room && window.qrcode) {
@@ -2984,8 +3003,10 @@ var qrcode = function() {
     var inRoom = !!(G && room && (view === 'lobby' || view === 'game'));
     var game = view === 'game' && G && G.phase === 'game';
     $('invite').hidden = !game;
-    $('pause').hidden = !game;
-    $('newgame').hidden = !game;
+    var admin = isAdmin();
+    $('pause').hidden = !game || !admin;
+    $('skip').hidden = !game || !admin;
+    $('newgame').hidden = !game || !admin;
     $('leave').hidden = !inRoom && view !== 'seat';
     $('mute').textContent = muted ? 'Sound off' : 'Sound on';
     $('mute').setAttribute('aria-pressed', String(muted));
@@ -3011,12 +3032,13 @@ var qrcode = function() {
     else if (t.sec <= 10) { st.textContent = 'Hurry up'; st.classList.add('hot-text'); }
     else { st.textContent = 'Round ' + G.round; }
     var nb = $('next');
-    if (paused) nb.textContent = 'Resume';
+    if (paused) nb.textContent = admin ? 'Resume' : 'Paused';
     else if (mine) nb.textContent = over ? 'Next player' : 'End turn';
     else nb.textContent = over ? 'Skip to next player' : name(G.cur) + "'s turn";
-    nb.disabled = !paused && !mine && !over;
+    nb.disabled = paused ? !admin : (!mine && !over);
     $('pause').textContent = paused ? 'Resume' : 'Pause';
     $('pause').disabled = over;
+    $('skip').disabled = paused;
     var s = $('strip');
     var key = G.players.join('|') + '#' + G.cur + '#' + seat;
     if (s.dataset.k !== key) {
@@ -3034,7 +3056,7 @@ var qrcode = function() {
   }
   var lobbyKey = '';
   function renderLobbyLive() {
-    var k = room + G.players.join('|') + seat;
+    var k = room + G.players.join('|') + seat + '|' + G.hostSeat + '|' + G.admin;
     if (k !== lobbyKey) { lobbyKey = k; renderLobby(); }
   }
 
@@ -3054,6 +3076,9 @@ var qrcode = function() {
   $('next').addEventListener('click', act);
   $('pause').addEventListener('click', function () { ctx(); togglePause(); });
   $('newgame').addEventListener('click', newGame);
+  $('skip').addEventListener('click', skipTurn);
+  $('change1').addEventListener('click', function () { show('seat'); });
+  $('change2').addEventListener('click', function () { show('seat'); });
   $('leave').addEventListener('click', leave);
   $('mute').addEventListener('click', function () {
     muted = !muted; store.set('rkt-muted', muted ? '1' : '0'); render();
