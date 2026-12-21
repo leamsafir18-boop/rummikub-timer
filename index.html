@@ -2719,7 +2719,7 @@ var qrcode = function() {
     }
     link.publish = function (msg) {
       var url = 'https://ntfy.sh/' + topic + '/publish?message=' + encodeURIComponent(msg);
-      try { fetch(url, { mode: 'no-cors', cache: 'no-store' }).catch(function () {}); } catch (e) {}
+      try { var img = new Image(); img.src = url; } catch (e) {}
     };
     link.end = function () { closed = true; link.connected = false; try { if (ws) ws.close(); } catch (e) {} };
     ntfy = link;
