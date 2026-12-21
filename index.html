@@ -25,6 +25,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
 body {
   background: var(--felt);
@@ -2601,6 +2602,7 @@ var qrcode = function() {
   var seat = -1;
   var G = null;
   var clients = [];
+  var ntfy = null;
   var muted = store.get('rkt-muted') === '1';
   var draftNames = [store.get('rkt-myname') || '', '', ''];
   var draftLen = 60;
@@ -2681,26 +2683,59 @@ var qrcode = function() {
       c.on('error', function () {});
       c.on('message', function (t, buf) {
         if (t !== topic) return;
-        var s;
-        try { s = JSON.parse(buf.toString()); } catch (e) { return; }
-        if (!s || s.v !== 1 || !Array.isArray(s.players)) return;
-        if (newer(s, G)) { apply(s); }
-        else if (G && newer(G, s)) { c.publish(topic, JSON.stringify(G), { qos: 1, retain: true }); }
+        receive(buf.toString(), function (msg) { c.publish(topic, msg, { qos: 1, retain: true }); });
       });
       clients.push(c);
     });
+    connectNtfy(code);
     netRender();
+  }
+  function receive(text, reply) {
+    var s;
+    try { s = JSON.parse(text); } catch (e) { return; }
+    if (!s || s.v !== 1 || !Array.isArray(s.players) || !s.players.length) return;
+    if (newer(s, G)) apply(s);
+    else if (G && reply && newer(G, s)) reply(JSON.stringify(G));
+  }
+  /* Second sync path over normal https (port 443), for networks that block the others */
+  function connectNtfy(code) {
+    var topic = 'rktls7_' + code;
+    var since = 'all', closed = false, ws = null;
+    var link = { connected: false };
+    function open() {
+      if (closed) return;
+      try { ws = new WebSocket('wss://ntfy.sh/' + topic + '/ws?since=' + since); }
+      catch (e) { setTimeout(open, 3000); return; }
+      ws.onopen = function () { link.connected = true; netRender(); };
+      ws.onmessage = function (ev) {
+        var m;
+        try { m = JSON.parse(ev.data); } catch (e) { return; }
+        if (!m || m.event !== 'message') return;
+        if (m.id) since = m.id;
+        receive(m.message, null);
+      };
+      ws.onerror = function () {};
+      ws.onclose = function () { link.connected = false; netRender(); if (!closed) setTimeout(open, 2500); };
+    }
+    link.publish = function (msg) {
+      try { fetch('https://ntfy.sh/' + topic, { method: 'POST', body: msg }).catch(function () {}); } catch (e) {}
+    };
+    link.end = function () { closed = true; link.connected = false; try { if (ws) ws.close(); } catch (e) {} };
+    ntfy = link;
+    open();
   }
   function disconnect() {
     clients.forEach(function (c) { try { c.end(true); } catch (e) {} });
     clients = [];
+    if (ntfy) { ntfy.end(); ntfy = null; }
     netRender();
   }
-  function online() { return clients.some(function (c) { return c.connected; }); }
+  function online() { return (ntfy && ntfy.connected) || clients.some(function (c) { return c.connected; }); }
   function publish() {
     var topic = TOPIC + room;
     var msg = JSON.stringify(G);
     clients.forEach(function (c) { if (c.connected) c.publish(topic, msg, { qos: 1, retain: true }); });
+    if (ntfy) ntfy.publish(msg);
   }
   function commit(change) {
     var s = JSON.parse(JSON.stringify(G));
