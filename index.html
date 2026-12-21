@@ -150,6 +150,8 @@ button.person:hover { border-color: color-mix(in srgb, var(--ink) 40%, transpare
 /* Game */
 .who { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 10px; text-align: center; }
 .who .label { color: var(--ink-soft); font-weight: 500; }
+.next-up { font-size: 15px; margin-top: -8px; color: var(--ink-soft); }
+.next-up #nextName { color: var(--ink); }
 .yours { font-family: var(--font-display); font-weight: 800; font-size: 15px; color: #14211d; background: var(--ok); border-radius: 999px; padding: 6px 14px; visibility: hidden; }
 body.mine .yours { visibility: visible; }
 #clock {
@@ -276,6 +278,7 @@ footer.ok .sdot { background: var(--ok); }
     <div class="qr" id="qr" aria-label="QR code to join"></div>
     <button class="ghost" id="share">Share link</button>
     <p class="result" id="lastResult" hidden></p>
+    <p class="small" id="orderNote">Playing order, top to bottom.</p>
     <div class="people" id="lobbyList"></div>
     <div class="tools-row" id="adminTools">
       <button class="ghost" id="addPlayer">Add player</button>
@@ -295,6 +298,7 @@ footer.ok .sdot { background: var(--ok); }
   <section id="game">
     <div class="yours">Your turn</div>
     <div class="who"><span class="label">Now playing</span><span id="whoName">Player 1</span></div>
+    <div class="who next-up"><span class="label">Up next</span><span id="nextName">Player 2</span></div>
     <button class="tile" id="clock" aria-label="End turn"><span id="sec">60</span><span class="ring"></span></button>
     <div class="bar" aria-hidden="true"><i id="fill"></i></div>
     <div class="state" id="state"></div>
@@ -2884,13 +2888,14 @@ var qrcode = function() {
   setInterval(loop, 100);
 
   /* Actions */
+  function starterIdx(s) { var i = s.starterPid ? s.pids.indexOf(s.starterPid) : 0; return i < 0 ? 0 : i; }
   function freshTurn(s) { s.running = true; s.remaining = s.turnLen * 1000; s.deadline = Date.now() + s.remaining; }
   function endTurn() {
     var turn = G.turnNo;
     commit(function (s) {
       if (s.turnNo !== turn || s.phase !== 'game') return false;
       s.cur = (s.cur + 1) % s.players.length;
-      if (s.cur === 0) s.round++;
+      if (s.cur === starterIdx(s)) s.round++;
       s.turnNo++;
       freshTurn(s);
     });
@@ -2917,7 +2922,7 @@ var qrcode = function() {
     if (!isAdmin() || G.players.length < 2) { if (G && G.players.length < 2) toast('Add at least 2 players'); return; }
     ctx();
     commit(function (s) {
-      s.phase = 'game'; s.cur = 0; s.round = 1; s.turnNo = (s.turnNo || 0) + 1;
+      s.phase = 'game'; s.cur = starterIdx(s); s.round = 1; s.turnNo = (s.turnNo || 0) + 1;
       freshTurn(s);
     });
     tone(392, 0.12, 'triangle', 0.2, 0); tone(587, 0.2, 'triangle', 0.2, 0.1);
@@ -2954,6 +2959,7 @@ var qrcode = function() {
       for (var j = 0; j < s.players.length; j++) s.scores[j] += (j === w ? total : -pts[j]);
       s.rounds = (s.rounds || 0) + 1;
       s.last = s.players[w];
+      s.starterPid = s.pids[w];
       s.phase = 'lobby'; s.running = false; s.remaining = s.turnLen * 1000; s.cur = 0; s.round = 1;
     });
   }
@@ -3102,6 +3108,7 @@ var qrcode = function() {
     }
     if (G.pids[i] === myPid) { var m = document.createElement('span'); m.className = 'me'; m.textContent = 'You'; el.appendChild(m); }
     if (G.hostPid && G.hostPid === G.pids[i]) { var a = document.createElement('span'); a.className = 'tag'; a.textContent = 'Admin'; el.appendChild(a); }
+    if (opts.starts && i === starterIdx(G)) { var st = document.createElement('span'); st.className = 'tag'; st.style.background = 'var(--ok)'; st.textContent = 'Starts'; el.appendChild(st); }
     if (opts.score && G.rounds > 0) el.appendChild(scoreSpan(i));
     if (opts.edit && G.players.length > 2) {
       var x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + name(i));
@@ -3157,7 +3164,8 @@ var qrcode = function() {
     var admin = isAdmin();
     $('codeShow').textContent = room;
     var box = $('lobbyList'); box.innerHTML = '';
-    G.players.forEach(function (p, i) { box.appendChild(personRow(i, 'div', { edit: admin, score: true })); });
+    G.players.forEach(function (p, i) { box.appendChild(personRow(i, 'div', { edit: admin, score: true, starts: true })); });
+    $('orderNote').textContent = 'Playing order, top to bottom. ' + name(starterIdx(G)) + ' starts' + (G.rounds ? ' because they won the last game.' : '.') + ' The winner of each game starts the next one.';
     $('adminTools').hidden = !admin;
     $('addPlayer').hidden = G.players.length >= MAXP;
     $('lenField').hidden = !admin;
@@ -3223,6 +3231,8 @@ var qrcode = function() {
     var mine = me === G.cur;
     document.body.classList.toggle('mine', mine);
     $('whoName').textContent = name(G.cur);
+    var nx = (G.cur + 1) % G.players.length;
+    $('nextName').textContent = nx === me ? 'You' : name(nx);
     $('sec').textContent = over ? 0 : t.sec;
     $('clock').style.color = color(G.cur);
     $('clock').classList.toggle('hot', G.running && !over && t.sec <= 10 && t.sec > 0);
@@ -3261,7 +3271,7 @@ var qrcode = function() {
   }
   var lobbyKey = '';
   function renderLobbyLive() {
-    var k = [room, G.players.join('|'), G.pids.join('|'), G.scores.join('|'), myPid, G.hostPid, G.admin, G.turnLen, G.rounds, G.last].join('#');
+    var k = [room, G.players.join('|'), G.pids.join('|'), G.scores.join('|'), myPid, G.hostPid, G.admin, G.turnLen, G.rounds, G.last, G.starterPid].join('#');
     if (k === lobbyKey) return;
     var a = document.activeElement;
     if (a && a.tagName === 'INPUT' && $('lobby').contains(a)) return; /* don't wipe a name being typed */
